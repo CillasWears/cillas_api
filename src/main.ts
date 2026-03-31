@@ -28,7 +28,15 @@ async function bootstrap() {
   SwaggerModule.setup('api/docs', app, document);
 
   // CORS
-  app.enableCors();
+  app.enableCors({
+    origin: true, // allows all origins dynamically
+    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
+    credentials: true,
+  });
+
+
+  // GLOBAL PREFIXs
+  // app.setGlobalPrefix('api/v1');
 
   const port = configService.get('PORT') || 3000;
   await app.listen(port);

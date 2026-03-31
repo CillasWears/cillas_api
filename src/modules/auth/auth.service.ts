@@ -27,7 +27,7 @@ export class AuthService {
         }
       });
 
-      const resetUrl = `${this.configService.get('app.frontendUrl')}/reset-password?token=${resetToken}`;
+      const resetUrl = `${this.configService.get('app.frontendUrl')}/auth/reset-password?token=${resetToken}`;
 
       this.eventEmitter.emit('password.reset.requested', {
         email: user.email,
