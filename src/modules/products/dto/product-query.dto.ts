@@ -1,6 +1,6 @@
 import { IsString, IsUUID, IsOptional, IsNumber, Min, IsBoolean, IsInt, Max, IsEnum } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
-
+import { Type } from 'class-transformer';
 export class ProductQueryDto {
  @IsString()
  @IsUUID()
@@ -8,12 +8,14 @@ export class ProductQueryDto {
  @ApiPropertyOptional()
  categoryId?: string;
 
+ @Type(() => Number)
  @IsNumber()
  @Min(0)
  @IsOptional()
  @ApiPropertyOptional()
  minPrice?: number;
 
+ @Type(() => Number)
  @IsNumber()
  @Min(0)
  @IsOptional()
