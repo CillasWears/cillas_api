@@ -32,12 +32,15 @@ export class ProductQueryDto {
  @ApiPropertyOptional()
  sortBy?: string;
 
+ @Type(() => Number)
  @IsInt()
  @Min(1)
  @IsOptional()
  @ApiPropertyOptional()
  page?: number = 1;
 
+
+ @Type(() => Number)
  @IsInt()
  @Min(1)
  @Max(50)

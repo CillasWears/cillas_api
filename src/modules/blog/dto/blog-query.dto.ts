@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsString, IsOptional, IsInt, Min, Max, IsEnum } from 'class-validator';
 import { BlogStatus } from '../entities/blog-status.enum';
+import { Type } from 'class-transformer';
 
 export class BlogQueryDto {
  @IsString()
@@ -13,12 +14,14 @@ export class BlogQueryDto {
  @ApiPropertyOptional({ enum: BlogStatus })
  status?: BlogStatus;
 
+ @Type(() => Number)
  @IsInt()
  @Min(1)
  @IsOptional()
  @ApiPropertyOptional({ default: 1 })
  page = 1;
 
+ @Type(() => Number)
  @IsInt()
  @Min(1)
  @Max(50)

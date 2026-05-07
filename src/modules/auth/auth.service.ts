@@ -9,6 +9,7 @@ import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { JwtPayload } from './interfaces/jwt-payload.interface';
+import { first } from 'rxjs';
 
 @Injectable()
 export class AuthService {
@@ -95,7 +96,9 @@ export class AuthService {
 
     this.eventEmitter.emit('user.registered', {
       userId: user.id,
-      email: user.email
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName
     });
 
     const token = this.generateToken(user);

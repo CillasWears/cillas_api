@@ -4,7 +4,7 @@ import { PaymentsService } from './payments.service';
 import { InitializePaymentDto } from './dto/initialize-payment.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery, ApiHeader } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery, ApiHeader, ApiBody } from '@nestjs/swagger';
 import type { Request } from 'express';
 
 @ApiTags('Payments')
@@ -31,19 +31,25 @@ export class PaymentsController {
  @Post('verify')
  @UseGuards(JwtAuthGuard)
  @ApiOperation({ summary: 'Verify Paystack payment' })
- @ApiQuery({ name: 'reference', required: true })
+ @ApiBody({
+  schema: {
+   type: 'object',
+   properties: {
+    reference: { type: 'string', example: 'CILLA-1776349044029-EYMPZK4' }
+   }
+  }
+ })
  @ApiResponse({ status: 200, description: 'Payment verified successfully' })
  @ApiResponse({ status: 400, description: 'Verification failed or amount mismatch' })
  @ApiResponse({ status: 401, description: 'Unauthorized' })
  @ApiResponse({ status: 403, description: 'Payment does not belong to user' })
  @ApiResponse({ status: 404, description: 'Payment record not found' })
  async verifyPayment(
-  @CurrentUser() user: { id: string },
-  @Query('reference') reference: string
+  @Body('reference') reference: string
  ) {
-  if (!user?.id) throw new UnauthorizedException();
+  console.log('Incoming reference:', reference);
   if (!reference) throw new BadRequestException('Reference is required');
-  return this.paymentsService.verifyPayment(reference, user.id);
+  return this.paymentsService.verifyPayment(reference);
  }
 
  @Post('webhook')

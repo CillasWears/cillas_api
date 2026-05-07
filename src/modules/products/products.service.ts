@@ -51,7 +51,8 @@ export class ProductsService {
         take: limit,
         include: {
           category: true,
-          variants: true
+          variants: true,
+          images: true,
         }
       }),
       this.prisma.product.count({ where })

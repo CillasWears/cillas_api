@@ -58,7 +58,8 @@ export class NotificationsService {
         html: options.html,
       });
     } catch (error) {
-      console.error(`Failed to send email to ${options.to}:`, error.message);
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`Failed to send email to ${options.to}:`, message);
     }
   }
 

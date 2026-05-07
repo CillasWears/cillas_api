@@ -134,6 +134,7 @@ export class PaymentsService {
     amount: amountInKobo,
     currency: 'NGN',
     reference,
+    callback_url: `${this.configService.get('FRONTEND_URL')}/checkout/callback`,
     metadata: {
      orderId: order.id,
      userId: user.id,
@@ -158,7 +159,7 @@ export class PaymentsService {
   };
  }
 
- async verifyPayment(reference: string, userId: string) {
+ async verifyPayment(reference: string) {
   // 1. Find payment record
   const payment = await this.prisma.payment.findFirst({
    where: { paystackReference: reference },
@@ -173,9 +174,9 @@ export class PaymentsService {
   if (!order) {
    throw new NotFoundException('Order not found');
   }
-  if (order.userId !== userId) {
-   throw new ForbiddenException('Access denied');
-  }
+  // if (order.userId !== userId) {
+  //  throw new ForbiddenException('Access denied');
+  // }
 
   // 3. Skip if already successful
   if (payment.status === PaymentStatus.SUCCESS) {
@@ -217,13 +218,16 @@ export class PaymentsService {
     data: { status: OrderStatus.PAID },
    });
 
-   return paymentUpdate;
+   return {
+    success: true,
+    ...paymentUpdate
+   };
   });
 
   // 7. Emit payment verified event
   this.eventEmitter.emit('payment.verified', {
    orderId: payment.orderId,
-   userId,
+   userId: order.userId,
    reference,
    amount: payment.amount,
   });
