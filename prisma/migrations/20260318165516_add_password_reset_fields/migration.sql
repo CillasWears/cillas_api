@@ -1,8 +1,8 @@
 -- DropIndex
-DROP INDEX "blog_posts_title_trgm_idx";
+DROP INDEX IF EXISTS "blog_posts_title_trgm_idx";
 
 -- DropIndex
-DROP INDEX "products_name_trgm_idx";
+DROP INDEX IF EXISTS "products_name_trgm_idx";
 
 -- AlterTable
 ALTER TABLE "users" ADD COLUMN     "passwordResetExpiry" TIMESTAMP(3),
