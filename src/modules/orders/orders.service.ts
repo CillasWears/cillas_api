@@ -1,4 +1,4 @@
-import { Injectable, HttpException, HttpStatus, Inject } from '@nestjs/common';
+import { Injectable, HttpException, HttpStatus, BadRequestException, NotFoundException } from '@nestjs/common';
 import { OrderStatus } from './entities/order-status.enum';
 import { CartService } from '../cart/cart.service';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -6,6 +6,9 @@ import { ShippingAddressDto } from './dto/shipping-address.dto';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { OrderCreatedEvent } from './events/order-created.event';
 import { PrismaService } from 'src/prisma/prisma.service';
+import axios from 'axios';
+import { ConfigService } from '@nestjs/config';
+import { PaymentStatus } from '../payments/entities/payment-status.enum';
 
 @Injectable()
 export class OrdersService {
@@ -13,6 +16,7 @@ export class OrdersService {
   private readonly prisma: PrismaService,
   private readonly cartService: CartService,
   private readonly eventEmitter: EventEmitter2,
+  private readonly configService: ConfigService,
  ) { }
 
  async createOrder(userId: string, dto: CreateOrderDto) {
@@ -92,10 +96,10 @@ export class OrdersService {
 
   // Create order in transaction
   const order = await this.prisma.$transaction(async (tx) => {
-   const newOrder = await tx.order.create({
+   return tx.order.create({
     data: {
      userId,
-     status: 'PENDING',
+     status: 'PENDING' as any,
      totalAmount,
      shippingAddress: {
       street: shippingAddress.street,
@@ -114,17 +118,6 @@ export class OrdersService {
      },
     },
    });
-
-   // Clear cart
-   // find the cart user
-   const userCart = await tx.cart.findFirst({ where: { userId } });
-   if (userCart) {
-    await tx.cartItem.deleteMany({ where: { cartId: userCart.id } });
-   }
-
-   // await tx.cart.deleteMany({ where: { userId } });
-
-   return newOrder;
   });
 
   // Emit order created event
@@ -153,6 +146,92 @@ export class OrdersService {
   }));
 
   return order;
+ }
+
+ private generateReference(): string {
+  return `CILLA-${Date.now()}-${Math.random().toString(36).substring(2, 9).toUpperCase()}`;
+ }
+
+ private async paystackRequest(endpoint: string, method: string, data?: any) {
+  const response = await axios({
+   method,
+   url: `https://api.paystack.co${endpoint}`,
+   headers: {
+    Authorization: `Bearer ${this.configService.get('paystack.secretKey')}`,
+    'Content-Type': 'application/json',
+   },
+   data,
+  });
+  return response.data;
+ }
+
+ async retryPayment(userId: string, orderId: string) {
+  const order = await this.findOne(userId, orderId);
+  if (!order) {
+   throw new NotFoundException('Order not found');
+  }
+
+  if (![OrderStatus.PENDING, OrderStatus.FAILED].includes(order.status as OrderStatus)) {
+   throw new BadRequestException('Order is not eligible for payment retry');
+  }
+
+  const existingPayment = await this.prisma.payment.findFirst({
+   where: { orderId },
+  });
+
+  if (existingPayment?.status === PaymentStatus.SUCCESS) {
+   throw new BadRequestException('Order has already been paid');
+  }
+
+  const user = await this.prisma.user.findUnique({ where: { id: userId } });
+  if (!user) {
+   throw new NotFoundException('User not found');
+  }
+
+  const reference = this.generateReference();
+  const amountInKobo = Math.round(Number(order.totalAmount) * 100);
+  const paystackResponse = await this.paystackRequest(
+   '/transaction/initialize',
+   'POST',
+   {
+    email: user.email,
+    amount: amountInKobo,
+    currency: 'NGN',
+    reference,
+    callback_url: `${this.configService.get('FRONTEND_URL')}/checkout/callback`,
+    metadata: {
+     orderId: order.id,
+     userId: user.id,
+    },
+   },
+  );
+
+  await this.prisma.payment.upsert({
+   where: { orderId },
+   update: {
+    paystackReference: reference,
+    amount: Number(order.totalAmount),
+    status: PaymentStatus.PENDING,
+    paidAt: null,
+   },
+   create: {
+    orderId: order.id,
+    paystackReference: reference,
+    amount: Number(order.totalAmount),
+    status: PaymentStatus.PENDING,
+   },
+  });
+
+  await this.prisma.order.update({
+   where: { id: orderId },
+   data: { status: OrderStatus.PROCESSING },
+  });
+
+  return {
+   authorizationUrl: paystackResponse.data.authorization_url,
+   reference,
+   amount: Number(order.totalAmount),
+  };
  }
 
  async findAll(userId: string) {
@@ -211,12 +290,13 @@ export class OrdersService {
 
   // Validate status transitions
   const validTransitions: Record<OrderStatus, OrderStatus[]> = {
-   PENDING: [OrderStatus.PAID, OrderStatus.CANCELLED],
+   PENDING: [OrderStatus.PAID, OrderStatus.CANCELLED, OrderStatus.FAILED],
    PAID: [OrderStatus.PROCESSING],
-   PROCESSING: [OrderStatus.SHIPPED],
+   PROCESSING: [OrderStatus.SHIPPED, OrderStatus.CANCELLED],
    SHIPPED: [OrderStatus.DELIVERED],
    DELIVERED: [],
-   CANCELLED: []
+   CANCELLED: [],
+   FAILED: [OrderStatus.CANCELLED],
   };
 
   const allowedStatuses = validTransitions[order.status as OrderStatus];
@@ -230,7 +310,7 @@ export class OrdersService {
   // Update order status
   return await this.prisma.order.update({
    where: { id: orderId },
-   data: { status },
+   data: { status: status as any },
   });
  }
 
@@ -240,8 +320,8 @@ export class OrdersService {
    throw new HttpException('Order not found', HttpStatus.NOT_FOUND);
   }
 
-  if (order.status !== 'PENDING') {
-   throw new HttpException('Only pending orders can be cancelled', HttpStatus.BAD_REQUEST);
+  if (![OrderStatus.PENDING, OrderStatus.PROCESSING, OrderStatus.FAILED].includes(order.status as OrderStatus)) {
+   throw new HttpException('Only pending, processing, or failed orders can be cancelled', HttpStatus.BAD_REQUEST);
   }
 
   const updatedOrder = await this.prisma.order.update({

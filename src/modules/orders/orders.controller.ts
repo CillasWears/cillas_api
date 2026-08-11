@@ -25,8 +25,9 @@ export class OrdersController {
   try {
    const order = await this.ordersService.createOrder(userId.id, req);
    return { order, message: 'Order created successfully' };
-  } catch (error) {
-   throw new HttpException(error.message, HttpStatus.BAD_REQUEST);
+  } catch (error: unknown) {
+   const message = error instanceof Error ? error.message : 'Unexpected error';
+   throw new HttpException(message, HttpStatus.BAD_REQUEST);
   }
  }
 
@@ -49,6 +50,15 @@ export class OrdersController {
   return await this.ordersService.findOne(userId.id, orderId);
  }
 
+ @Post(':id/retry-payment')
+ @UseGuards(JwtAuthGuard)
+ @ApiBearerAuth()
+ @ApiOperation({ summary: 'Retry payment for an order' })
+ @ApiResponse({ status: 201, description: 'Payment initialized successfully' })
+ async retryPayment(@CurrentUser() userId: any, @Param('id') orderId: string) {
+  return await this.ordersService.retryPayment(userId.id, orderId);
+ }
+
  @Patch(':id/status')
  @UseGuards(JwtAuthGuard, RolesGuard)
  @Roles(Role.ADMIN)
@@ -66,7 +76,7 @@ export class OrdersController {
   return await this.ordersService.updateStatus(orderId, dto.status);
  }
 
- @Patch(':id/cancel')
+ @Post(':id/cancel')
  @UseGuards(JwtAuthGuard)
  @ApiBearerAuth()
  @ApiOperation({ summary: 'Cancel order (Customer)' })

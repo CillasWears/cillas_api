@@ -245,7 +245,41 @@ export class PaymentsService {
   const payload = JSON.parse(rawBody.toString());
   const { event, data } = payload;
 
-  // 3. Handle only charge.success event
+  // 3. Handle charge.success or charge.failed events
+  if (event === 'charge.failed') {
+   const reference = data.reference;
+   const payment = await this.prisma.payment.findFirst({
+    where: { paystackReference: reference },
+   });
+
+   if (!payment) {
+    console.warn(`Webhook received for unknown payment reference: ${reference}`);
+    return { received: true };
+   }
+
+   if (payment.status === PaymentStatus.SUCCESS) {
+    return { received: true };
+   }
+
+   try {
+    await this.prisma.$transaction(async (tx) => {
+     await tx.payment.update({
+      where: { id: payment.id },
+      data: { status: PaymentStatus.FAILED },
+     });
+
+     await tx.order.update({
+      where: { id: payment.orderId },
+      data: { status: 'FAILED' as any },
+     });
+    });
+   } catch (error) {
+    console.error(`Failed to process failed payment webhook for reference: ${reference}`, error);
+   }
+
+   return { received: true };
+  }
+
   if (event !== 'charge.success') {
    console.log(`Received unhandled Paystack event: ${event}`);
    return { received: true };
@@ -315,8 +349,16 @@ export class PaymentsService {
 
     await tx.order.update({
      where: { id: payment.orderId },
-     data: { status: OrderStatus.PAID },
+     data: { status: 'PAID' as any },
     });
+
+    const order = await tx.order.findUnique({ where: { id: payment.orderId } });
+    if (order?.userId) {
+     const userCart = await tx.cart.findFirst({ where: { userId: order.userId } });
+     if (userCart) {
+      await tx.cartItem.deleteMany({ where: { cartId: userCart.id } });
+     }
+    }
 
     await this.reduceInventory(payment.orderId, tx);
    });

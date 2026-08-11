@@ -182,6 +182,7 @@ enum OrderStatus {
   SHIPPED
   DELIVERED
   CANCELLED
+  FAILED
 }
 
 model OrderItem {
