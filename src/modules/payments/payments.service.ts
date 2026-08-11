@@ -78,6 +78,31 @@ export class PaymentsService {
   }
  }
 
+ private async markPaymentSuccessful(paymentId: string, orderId: string, tx: any): Promise<void> {
+  await tx.payment.update({
+   where: { id: paymentId },
+   data: {
+    status: PaymentStatus.SUCCESS,
+    paidAt: new Date(),
+   },
+  });
+
+  await tx.order.update({
+   where: { id: orderId },
+   data: { status: OrderStatus.PAID },
+  });
+
+  const order = await tx.order.findUnique({ where: { id: orderId } });
+  if (order?.userId) {
+   const userCart = await tx.cart.findFirst({ where: { userId: order.userId } });
+   if (userCart) {
+    await tx.cartItem.deleteMany({ where: { cartId: userCart.id } });
+   }
+  }
+
+  await this.reduceInventory(orderId, tx);
+ }
+
  async initializePayment(userId: string, dto: InitializePaymentDto) {
   // 1. Fetch order
   const order = await this.ordersService.findOneById(dto.orderId);
@@ -205,22 +230,11 @@ export class PaymentsService {
 
   // 6. Update payment and order status in transaction
   const updatedPayment = await this.prisma.$transaction(async (tx) => {
-   const paymentUpdate = await tx.payment.update({
-    where: { id: payment.id },
-    data: {
-     status: PaymentStatus.SUCCESS,
-     paidAt: new Date(),
-    },
-   });
-
-   await tx.order.update({
-    where: { id: order.id },
-    data: { status: OrderStatus.PAID },
-   });
+   await this.markPaymentSuccessful(payment.id, order.id, tx);
 
    return {
     success: true,
-    ...paymentUpdate
+    ...payment,
    };
   });
 
@@ -339,28 +353,7 @@ export class PaymentsService {
   // 8. Update payment, order status, and reduce inventory in a single transaction
   try {
    await this.prisma.$transaction(async (tx) => {
-    await tx.payment.update({
-     where: { id: payment.id },
-     data: {
-      status: PaymentStatus.SUCCESS,
-      paidAt: new Date(),
-     },
-    });
-
-    await tx.order.update({
-     where: { id: payment.orderId },
-     data: { status: 'PAID' as any },
-    });
-
-    const order = await tx.order.findUnique({ where: { id: payment.orderId } });
-    if (order?.userId) {
-     const userCart = await tx.cart.findFirst({ where: { userId: order.userId } });
-     if (userCart) {
-      await tx.cartItem.deleteMany({ where: { cartId: userCart.id } });
-     }
-    }
-
-    await this.reduceInventory(payment.orderId, tx);
+    await this.markPaymentSuccessful(payment.id, payment.orderId, tx);
    });
   } catch (error) {
    console.error(
